@@ -1,0 +1,1015 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>PeakPrep — Offline (localStorage)</title>
+
+  <!-- Tailwind CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- React + ReactDOM UMD -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+
+  <!-- Babel for JSX in-browser (development only) -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    html,body,#root { height: 100%; margin: 0; }
+  </style>
+</head>
+<body class="bg-[#0f1720] text-[#e6eef8]">
+
+<div id="root"></div>
+
+<script type="text/babel">
+/* PeakPrep — Offline single-file React app (localStorage persistence)
+   - Removes Firebase entirely
+   - Saves all data into localStorage under key "peakprep_data_v1"
+   - Works directly in the browser (no build tools)
+*/
+
+const { useEffect, useState, useCallback, useMemo } = React;
+
+/* ---------------- SYLLABUS ---------------- */
+const SYLLABUS = {
+  jee: {
+    Maths: [
+      "Sets, Relations and Functions",
+      "Complex Numbers and Quadratic Equations",
+      "Matrices and Determinants",
+      "Permutations and Combinations",
+      "Binomial Theorem",
+      "Sequence and Series",
+      "Limit, Continuity and Differentiability",
+      "Integral Calculus",
+      "Differential Equations",
+      "Coordinate Geometry",
+      "Three Dimensional Geometry",
+      "Vector Algebra",
+      "Statistics and Probability",
+      "Trigonometry",
+      "Mathematical Reasoning",
+    ],
+    Physics: [
+      "Units and Measurements",
+      "Kinematics",
+      "Laws of Motion",
+      "Work, Energy and Power",
+      "Rotational Motion",
+      "Gravitation",
+      "Properties of Solids and Liquids",
+      "Thermodynamics",
+      "Kinetic Theory of Gases",
+      "Oscillations and Waves",
+      "Electrostatics",
+      "Current Electricity",
+      "Magnetism",
+      "Electromagnetic Induction and AC",
+      "Electromagnetic Waves",
+      "Optics",
+      "Dual Nature of Matter and Radiation",
+      "Atoms and Nuclei",
+      "Electronic Devices",
+      "Experimental Skills",
+    ],
+    Chemistry: [
+      "Some Basic Concepts of Chemistry",
+      "Atomic Structure",
+      "Chemical Bonding and Molecular Structure",
+      "Chemical Thermodynamics",
+      "Solutions",
+      "Equilibrium",
+      "Redox Reactions and Electrochemistry",
+      "Chemical Kinetics",
+      "Classification of Elements and Periodicity",
+      "p-Block Elements",
+      "d- and f-Block Elements",
+      "Coordination Compounds",
+      "Purification and Characterisation of Organic Compounds",
+      "Some Basic Principles of Organic Chemistry",
+      "Hydrocarbons",
+      "Organic Compounds Containing Halogens",
+      "Organic Compounds Containing Oxygen",
+      "Organic Compounds Containing Nitrogen",
+      "Biomolecules",
+      "Principles Related to Practical Chemistry",
+    ],
+  },
+  neet: {
+    Physics: [
+      "Physical World and Measurement",
+      "Kinematics",
+      "Laws of Motion",
+      "Work, Energy & Power",
+      "Rotational Motion",
+      "Gravitation",
+      "Properties of Solids and Liquids",
+      "Thermodynamics",
+      "Kinetic Theory of Gases",
+      "Oscillations and Waves",
+      "Electrostatics",
+      "Current Electricity",
+      "Magnetic Effects of Current & Magnetism",
+      "Electromagnetic Induction & Alternating Currents",
+      "Electromagnetic Waves",
+      "Optics",
+      "Dual Nature of Matter and Radiation",
+      "Atoms and Nuclei",
+      "Electronic Devices",
+      "Experimental Skills",
+    ],
+    Chemistry: [
+      "Basic Concepts of Chemistry",
+      "Structure of Atom",
+      "Chemical Bonding and Molecular Structure",
+      "Chemical Thermodynamics",
+      "Solutions",
+      "Equilibrium",
+      "Redox Reactions and Electrochemistry",
+      "Chemical Kinetics",
+      "Classification of Elements and Periodicity in Properties",
+      "p-Block Elements",
+      "d- and f-Block Elements",
+      "Coordination Compounds",
+      "Purification and Characterisation of Organic Compounds",
+      "Some Basic Principles of Organic Chemistry",
+      "Hydrocarbons",
+      "Organic Compounds Containing Halogens",
+      "Organic Compounds Containing Oxygen",
+      "Organic Compounds Containing Nitrogen",
+      "Biomolecules",
+      "Principles Related to Practical Chemistry",
+    ],
+    Botany: [
+      "Diversity in Living World",
+      "Structural Organisation in Animals and Plants",
+      "Cell Structure and Function",
+      "Plant Physiology",
+      "Reproduction",
+      "Genetics and Evolution",
+      "Ecology and Environment",
+      "Plant Physiology (Detailed)",
+    ],
+    Zoology: [
+      "Human Physiology",
+      "Biology and Human Welfare",
+      "Biotechnology and Its Applications",
+      "Experimental Skills",
+    ],
+  },
+};
+
+/* --------------- INITIAL STATE --------------- */
+const LOCAL_KEY = "peakprep_data_v1";
+
+const defaultState = {
+  examType: null,
+  progress: {},
+  notes: {},
+  flashcards: {},
+  favorites: {},
+  friends: [], // local friend IDs
+  pendingRequests: [], // locally simulated
+  sentRequests: [],
+  goal: "",
+  focusEnabled: false,
+  whitelist: [],
+  streak: { count: 0, lastSeen: null },
+  examDate: null,
+  activeSubject: null,
+};
+
+/* ---------------- THEME CLASSES ---------------- */
+const GRADIENT_BUTTON_CLASS = "bg-gradient-to-r from-blue-300 to-white text-gray-900 font-semibold shadow-lg hover:shadow-xl hover:scale-[1.02] active:scale-[0.98] transition duration-300 transform";
+const DARK_BUTTON_CLASS = "bg-[#12263a] text-gray-300 hover:bg-[#1e304b] transition";
+const BREAK_BUTTON_CLASS = "bg-gradient-to-r from-purple-400 to-pink-400 text-white font-semibold shadow-lg hover:shadow-xl hover:scale-[1.02] active:scale-[0.98] transition duration-300 transform";
+
+const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const WEEKDAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+
+/* ---------------- localStorage helpers ---------------- */
+const loadState = () => {
+  try {
+    const raw = localStorage.getItem(LOCAL_KEY);
+    if (!raw) return defaultState;
+    const parsed = JSON.parse(raw);
+    return { ...defaultState, ...parsed };
+  } catch (e) {
+    console.error("Error loading state:", e);
+    return defaultState;
+  }
+};
+
+const saveState = (state) => {
+  try {
+    localStorage.setItem(LOCAL_KEY, JSON.stringify(state));
+  } catch (e) {
+    console.error("Error saving state:", e);
+  }
+};
+
+/* ---------------- DatePickerModal ---------------- */
+const DatePickerModal = ({ selectedDate, onSave, onClose }) => {
+  let initialDate;
+  try {
+    initialDate = selectedDate ? new Date(selectedDate) : new Date();
+    if (isNaN(initialDate.getTime())) initialDate = new Date();
+  } catch {
+    initialDate = new Date();
+  }
+
+  const [currentViewDate, setCurrentViewDate] = useState(initialDate);
+  const [tempSelectedDate, setTempSelectedDate] = useState(initialDate);
+
+  const daysInMonth = (date) => new Date(date.getFullYear(), date.getMonth()+1, 0).getDate();
+  const firstDayOfMonth = (date) => new Date(date.getFullYear(), date.getMonth(), 1).getDay();
+
+  const currentMonthDays = useMemo(() => {
+    const year = currentViewDate.getFullYear();
+    const month = currentViewDate.getMonth();
+    const numDays = daysInMonth(currentViewDate);
+    const startDay = firstDayOfMonth(currentViewDate);
+    const days = [];
+    for (let i = 0; i < startDay; i++) days.push({ day: null, isCurrentMonth: false });
+    for (let i = 1; i <= numDays; i++) {
+      const date = new Date(year, month, i);
+      const isToday = date.toDateString() === new Date().toDateString();
+      const isSelected = tempSelectedDate && date.toDateString() === tempSelectedDate.toDateString();
+      days.push({ day: i, isCurrentMonth: true, isToday, isSelected, date });
+    }
+    return days;
+  }, [currentViewDate, tempSelectedDate]);
+
+  const changeMonth = (delta) => {
+    setCurrentViewDate(prev => {
+      const newDate = new Date(prev);
+      newDate.setMonth(prev.getMonth() + delta);
+      return isNaN(newDate.getTime()) ? prev : newDate;
+    });
+  };
+
+  const handleDayClick = (d) => {
+    if (d.date && !isNaN(d.date.getTime())) setTempSelectedDate(d.date);
+  };
+
+  const handleSave = () => {
+    if (tempSelectedDate && !isNaN(tempSelectedDate.getTime())) {
+      onSave(tempSelectedDate.toISOString());
+    }
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50 p-4">
+      <div className="bg-[#141f33] p-6 rounded-xl shadow-2xl max-w-xs w-full border border-[#1e293b]">
+        <div className="flex justify-between items-center mb-4 text-white">
+          <button onClick={() => changeMonth(-1)} className="p-2 rounded-full hover:bg-[#1e304b] transition">
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg>
+          </button>
+          <div className="font-bold text-lg text-blue-300">
+            {!isNaN(currentViewDate.getTime()) ? `${MONTHS[currentViewDate.getMonth()]} ${currentViewDate.getFullYear()}` : 'Invalid Date'}
+          </div>
+          <button onClick={() => changeMonth(1)} className="p-2 rounded-full hover:bg-[#1e304b] transition">
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" /></svg>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-7 text-center text-xs font-semibold text-gray-400 mb-2">
+          {WEEKDAYS.map(day => <span key={day}>{day}</span>)}
+        </div>
+
+        <div className="grid grid-cols-7 gap-1">
+          {currentMonthDays.map((d,i) => (
+            <div key={i} className={`text-center py-2 text-sm rounded-full transition cursor-pointer
+              ${d.isSelected ? 'bg-blue-500 text-white font-bold' : d.isToday ? 'border border-blue-400 text-blue-400' : d.isCurrentMonth ? 'text-gray-200 hover:bg-[#1e304b]' : 'text-gray-600 cursor-default'}`}
+              onClick={() => handleDayClick(d)}
+            >
+              {d.day}
+            </div>
+          ))}
+        </div>
+
+        <div className="flex justify-between mt-6 pt-3 border-t border-gray-700">
+          <button onClick={onClose} className="px-4 py-2 text-sm rounded-full bg-gray-600 text-white hover:bg-gray-700 transition">Cancel</button>
+          <button onClick={handleSave} className="px-4 py-2 text-sm rounded-full bg-blue-500 text-white font-semibold hover:bg-blue-600 transition">Set Date</button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ---------------- AddFriendModal ---------------- */
+const AddFriendModal = ({ onClose, onAddFriend, setModalMessage }) => {
+  const [friendIdInput, setFriendIdInput] = useState("");
+  const handleSubmit = () => {
+    if (!friendIdInput.trim()) {
+      setModalMessage("Please enter a User ID.");
+      return;
+    }
+    onAddFriend(friendIdInput.trim());
+    onClose();
+  };
+  return (
+    <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50 p-4">
+      <div className="bg-[#141f33] p-6 rounded-xl shadow-2xl max-w-sm w-full border border-[#1e293b]">
+        <h3 className="text-xl font-bold mb-3 text-blue-400">Add Friend</h3>
+        <p className="text-xs text-gray-500 mb-3">Enter a friend's local ID (anything).</p>
+        <div className="space-y-3">
+          <input type="text" value={friendIdInput} onChange={(e)=>setFriendIdInput(e.target.value)}
+                 placeholder="Friend ID..." className="w-full bg-[#071025] p-3 rounded-lg text-gray-200 border border-[#1e293b]" />
+          <div className="flex justify-end gap-3">
+            <button onClick={onClose} className={`px-4 py-2 rounded-full text-sm ${DARK_BUTTON_CLASS}`}>Cancel</button>
+            <button onClick={handleSubmit} className={`px-4 py-2 rounded-full text-sm ${GRADIENT_BUTTON_CLASS}`}>Add</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ---------------- FriendRequestsModal (local simulation) ---------------- */
+const FriendRequestsModal = ({ onClose, pendingRequests, onAccept, onDecline }) => {
+  return (
+    <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50 p-4">
+      <div className="bg-[#141f33] p-6 rounded-xl shadow-2xl max-w-sm w-full border border-[#1e293b]">
+        <h3 className="text-xl font-bold mb-4 text-blue-400">Friend Requests (local)</h3>
+        <div className="space-y-3 max-h-64 overflow-y-auto">
+          {pendingRequests.length === 0 ? (
+            <p className="text-gray-500 text-center py-4">No pending requests.</p>
+          ) : pendingRequests.map(reqId => (
+            <div key={reqId} className="flex justify-between items-center bg-[#071025] p-3 rounded-lg">
+              <span className="font-mono text-sm text-gray-300 truncate">{reqId}</span>
+              <div className="flex gap-2">
+                <button onClick={() => onAccept(reqId)} className="p-2 rounded-full bg-green-600 hover:bg-green-700 text-white">✓</button>
+                <button onClick={() => onDecline(reqId)} className="p-2 rounded-full bg-red-600 hover:bg-red-700 text-white">✕</button>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="flex justify-end mt-4">
+          <button onClick={onClose} className={`px-4 py-2 rounded-full text-sm ${DARK_BUTTON_CLASS}`}>Close</button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ---------------- SyllabusView ---------------- */
+const SyllabusView = ({
+  examType,
+  activeSubject,
+  setAppState,
+  SYLLABUS,
+  progress,
+  notes,
+  favorites,
+  subjectProgress,
+  setStatus,
+  updateNote,
+  toggleFavorite
+}) => {
+  return (
+    <div>
+      {/* Subject Tabs */}
+      <div className="bg-[#0f1a2a] p-4 rounded-xl shadow-lg border border-[#1e293b]">
+        <h2 className="text-xl font-bold mb-3 text-blue-400">{examType.toUpperCase()} Subjects</h2>
+        <div className="flex gap-3 mb-4 flex-wrap">
+        {Object.keys(SYLLABUS[examType]).map((s) => (
+            <button
+                key={s}
+                className={`px-4 py-2 rounded-full text-sm font-medium transition duration-200
+                    ${activeSubject === s ? GRADIENT_BUTTON_CLASS : DARK_BUTTON_CLASS}`}
+                onClick={() => { setAppState(prev => ({ ...prev, activeSubject: s })); }}
+            >
+                {s}
+            </button>
+        ))}
+        </div>
+      </div>
+
+      {/* Topics List */}
+      <div className="bg-[#0f1a2a] p-6 rounded-xl mt-6 shadow-lg border border-[#1e293b]">
+        <div className="flex items-center justify-between mb-4">
+          <div className="font-extrabold text-2xl text-blue-300">{activeSubject} Topics</div>
+          <div className="text-lg font-semibold text-gray-300">{subjectProgress(activeSubject)}% Complete</div>
+        </div>
+
+        <div className="space-y-4 max-h-[500px] overflow-y-auto pr-3">
+          {(SYLLABUS[examType]?.[activeSubject] || []).map((title, i) => {
+            const st = (progress[activeSubject] && progress[activeSubject][i]) || 0;
+            const isFav = (favorites[activeSubject] && favorites[activeSubject][i]) || false;
+
+            const getStatusColor = (status) => {
+              if (status === 2) return 'bg-green-600 text-white';
+              if (status === 1) return 'bg-yellow-500 text-black';
+              return 'bg-gray-500 text-white';
+            };
+
+            const getBorderColor = (status) => {
+              if (status === 2) return 'border-green-600';
+              if (status === 1) return 'border-yellow-500';
+              return 'border-gray-600';
+            };
+            const borderColorClass = getBorderColor(st);
+            const getButtonClass = (targetStatus) =>
+              `px-3 py-1 rounded-full text-xs font-semibold transition ${st === targetStatus ? getStatusColor(targetStatus) : 'bg-[#182a40] text-gray-400 hover:bg-[#2c405a]'}`;
+
+            return (
+              <div key={i} className={`p-4 rounded-lg bg-[#071025] border-l-4 ${borderColorClass} flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3`}>
+                <div className="flex-1 min-w-0">
+                  <div className="font-medium text-lg truncate">{title}</div>
+
+                  <div className="relative">
+                    <textarea
+                      className="w-full mt-2 bg-[#061223] p-2 rounded-md text-sm text-gray-400 resize-none h-16 border border-gray-700 pr-8"
+                      value={(notes[activeSubject] && notes[activeSubject][i]) || ''}
+                      onChange={(e) => updateNote(activeSubject, i, e.target.value)}
+                      placeholder="Add your key notes or weak points here..."
+                    />
+                    <button
+                      onClick={() => toggleFavorite(activeSubject, i)}
+                      className={`absolute bottom-3 right-2 p-1 rounded-full hover:bg-gray-700 transition ${isFav ? 'text-yellow-400' : 'text-gray-500 hover:text-yellow-400'}`}
+                      title="Toggle Favorite"
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill={isFav ? 'currentColor' : 'none'} viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.196-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.783-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
+                      </svg>
+                    </button>
+                  </div>
+
+                </div>
+                <div className="flex space-x-2 flex-shrink-0">
+                  <button className={getButtonClass(0)} onClick={() => setStatus(activeSubject, i, 0)}>Todo</button>
+                  <button className={getButtonClass(1)} onClick={() => setStatus(activeSubject, i, 1)}>In-progress</button>
+                  <button className={getButtonClass(2)} onClick={() => setStatus(activeSubject, i, 2)}>Complete</button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ---------------- NotesView ---------------- */
+const NotesView = ({ activeSubject, SYLLABUS, examType, notes }) => {
+  const notesForSubject = (SYLLABUS[examType]?.[activeSubject] || [])
+    .map((title, i) => ({ title, note: (notes[activeSubject] && notes[activeSubject][i]) || '' }))
+    .filter(item => item.note.trim() !== '');
+
+  return (
+    <div className="bg-[#0f1a2a] p-6 rounded-xl shadow-lg border border-[#1e293b]">
+      <div className="font-extrabold text-2xl text-blue-300 mb-4">{activeSubject} Notes Review</div>
+      <div className="space-y-4 max-h-[500px] overflow-y-auto pr-3">
+        {notesForSubject.length > 0 ? (
+          notesForSubject.map((item, i) => (
+            <div key={i} className="p-4 rounded-lg bg-[#071025] border-l-4 border-blue-400">
+              <div className="font-semibold text-lg text-gray-200 mb-2">{item.title}</div>
+              <p className="text-gray-300 whitespace-pre-wrap">{item.note}</p>
+            </div>
+          ))
+        ) : (
+          <div className="p-4 text-center text-gray-500 border border-dashed border-gray-700 rounded-lg">
+            You haven't written any notes for {activeSubject} yet.
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/* ---------------- FlashcardView ---------------- */
+const FlashcardView = ({ flashcards, setAppState, activeSubject, SYLLABUS, examType }) => {
+  const [newQ, setNewQ] = useState("");
+  const [newA, setNewA] = useState("");
+  const [currentCardIndex, setCurrentCardIndex] = useState(0);
+  const [isFlipped, setIsFlipped] = useState(false);
+  const [selectedChapterIndex, setSelectedChapterIndex] = useState(0);
+
+  const chapters = SYLLABUS[examType]?.[activeSubject] || [];
+  const currentChapterDecks = flashcards[activeSubject] || [];
+  const currentDeck = currentChapterDecks[selectedChapterIndex] || [];
+
+  const currentCard = currentDeck[currentCardIndex];
+  const progressPercent = currentDeck.length > 0 ? ((currentCardIndex + 1) / currentDeck.length) * 100 : 0;
+  const currentChapterTitle = chapters[selectedChapterIndex] || activeSubject;
+
+  const handleAddCard = () => {
+    if (newQ.trim() && newA.trim() && activeSubject) {
+      const newCard = { q: newQ, a: newA };
+      setAppState(prev => {
+        const subjectDecks = [...(prev.flashcards[activeSubject] || [])];
+        const oldChapterDeck = subjectDecks[selectedChapterIndex] || [];
+        const newChapterDeck = [...oldChapterDeck, newCard];
+        subjectDecks[selectedChapterIndex] = newChapterDeck;
+        return {
+          ...prev,
+          flashcards: { ...prev.flashcards, [activeSubject]: subjectDecks }
+        };
+      });
+      setNewQ("");
+      setNewA("");
+    }
+  };
+
+  const handleRemoveCard = () => {
+    if (!currentDeck.length) return;
+    setAppState(prev => {
+      const subjectDecks = [...(prev.flashcards[activeSubject] || [])];
+      const oldChapterDeck = subjectDecks[selectedChapterIndex] || [];
+      const newChapterDeck = oldChapterDeck.filter((_, index) => index !== currentCardIndex);
+      subjectDecks[selectedChapterIndex] = newChapterDeck;
+      return { ...prev, flashcards: { ...prev.flashcards, [activeSubject]: subjectDecks } };
+    });
+  };
+
+  useEffect(() => { setCurrentCardIndex(0); setIsFlipped(false); }, [activeSubject, selectedChapterIndex, currentDeck.length]);
+  useEffect(() => { setSelectedChapterIndex(0); }, [activeSubject]);
+
+  const handleNextCard = () => { setIsFlipped(false); setCurrentCardIndex(prev => (prev + 1) % (currentDeck.length || 1)); };
+  const handlePrevCard = () => { setIsFlipped(false); setCurrentCardIndex(prev => (prev - 1 + currentDeck.length) % (currentDeck.length || 1)); };
+
+  return (
+    <div className="grid md:grid-cols-3 gap-6">
+      <div className="md:col-span-2 space-y-6">
+        <div className="bg-[#0f1a2a] p-6 rounded-xl shadow-lg border border-[#1e293b]">
+          <div className="flex flex-col sm:flex-row justify-between sm:items-center mb-4 gap-2">
+            <h3 className="text-2xl font-bold text-blue-300">{currentChapterTitle}</h3>
+            <select value={selectedChapterIndex} onChange={(e)=>setSelectedChapterIndex(Number(e.target.value))}
+                    className="w-full sm:w-64 bg-[#071025] px-3 py-2 rounded-lg text-gray-300 border border-gray-700">
+              {chapters.map((c, idx) => <option key={idx} value={idx}>{c}</option>)}
+            </select>
+          </div>
+
+          {currentDeck.length > 0 ? (
+            <div className="flex flex-col items-center">
+              <div className="relative w-full max-w-md h-80 flex items-center justify-center">
+                <button onClick={handlePrevCard} className="absolute left-0 p-2 rounded-full bg-gray-800/50 hover:bg-gray-700/70 transition text-white -translate-x-1/2">◀</button>
+
+                <div className="w-full h-full bg-[#1e293b] rounded-2xl p-6 flex flex-col justify-between text-center text-xl text-gray-200 cursor-pointer shadow-2xl"
+                     onClick={() => setIsFlipped(!isFlipped)}>
+                  <div className="flex-grow flex items-center justify-center">
+                    <p>{isFlipped ? (currentCard?.a || "") : (currentCard?.q || "")}</p>
+                  </div>
+                  <div className="text-sm text-gray-400 hover:text-white transition">{isFlipped ? 'See question' : 'See answer'}</div>
+                </div>
+
+                <button onClick={handleNextCard} className="absolute right-0 p-2 rounded-full bg-gray-800/50 hover:bg-gray-700/70 transition text-white translate-x-1/2">▶</button>
+              </div>
+
+              <div className="flex justify-between items-center w-full max-w-md mt-6">
+                <button onClick={handleRemoveCard} className="p-2 rounded-full text-gray-500 hover:text-red-500 hover:bg-red-900/50 transition">🗑</button>
+                <div className="flex-1 mx-4">
+                  <div className="w-full h-2 bg-[#1e293b] rounded-full">
+                    <div className="h-2 bg-blue-500 rounded-full transition-all duration-300" style={{width:`${progressPercent}%`}} />
+                  </div>
+                </div>
+                <div className="text-gray-400 text-sm font-medium">{currentCardIndex+1} / {currentDeck.length}</div>
+              </div>
+            </div>
+          ) : <p className="text-gray-500 text-center py-10">This deck is empty. Add some cards!</p>}
+        </div>
+      </div>
+
+      <div className="md:col-span-1 space-y-6">
+        <div className="bg-[#0f1a2a] p-6 rounded-xl shadow-lg border border-[#1e293b]">
+          <h3 className="text-xl font-bold mb-3 text-blue-400">Add Card to Chapter</h3>
+          <p className="text-sm text-gray-400 mb-3 font-medium truncate" title={currentChapterTitle}>{currentChapterTitle}</p>
+          <div className="space-y-3">
+            <textarea value={newQ} onChange={(e)=>setNewQ(e.target.value)} placeholder="Question..." className="w-full h-24 bg-[#071025] p-3 rounded-lg text-gray-200 border border-[#1e293b]" />
+            <textarea value={newA} onChange={(e)=>setNewA(e.target.value)} placeholder="Answer..." className="w-full h-24 bg-[#071025] p-3 rounded-lg text-gray-200 border border-[#1e293b]" />
+            <button onClick={handleAddCard} className={`w-full px-5 py-2 rounded-full ${GRADIENT_BUTTON_CLASS}`}>Add Card</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ---------------- FriendsView (local) ---------------- */
+const FriendsView = ({ friends, handleRemoveFriend, calculateOverallProgress, SYLLABUS, progressByFriend }) => {
+  return (
+    <div className="md:col-span-3 space-y-6">
+      <div className="bg-[#0f1a2a] p-6 rounded-xl shadow-lg border border-[#1e293b]">
+        <h3 className="text-2xl font-bold mb-4 text-blue-300">Friends (local)</h3>
+        <div className="space-y-4">
+          {friends.length === 0 ? (
+            <p className="text-gray-500 text-center py-10">Add friends using the button in the header!</p>
+          ) : friends.map(friendId => {
+            const dataProgress = progressByFriend?.[friendId] || {}; // local simulated progress object
+            const friendProgress = calculateOverallProgress(dataProgress, dataProgress.examType || 'jee', SYLLABUS);
+            const friendStreak = (progressByFriend?.[friendId]?.streak?.count) || 0;
+            const displayStreak = friendStreak > 0 ? friendStreak : 0;
+            return (
+              <div key={friendId} className="p-4 rounded-lg bg-[#071025] border border-gray-700">
+                <div className="flex justify-between items-center mb-2">
+                  <span className="font-mono text-lg text-blue-300 truncate" title={friendId}>{friendId}</span>
+                  <button onClick={()=>handleRemoveFriend(friendId)} className="text-gray-500 hover:text-red-400 text-xl">&times;</button>
+                </div>
+                <div className="flex gap-4 items-center">
+                  <div className="flex-1">
+                    <div className="text-sm text-gray-400">Progress</div>
+                    <div className="w-full h-3 bg-[#1e293b] rounded-full mt-1 overflow-hidden">
+                      <div className={`h-full bg-gradient-to-r from-green-500 to-blue-500 transition-all duration-700`} style={{width:`${friendProgress}%`}} />
+                    </div>
+                  </div>
+                  <div className="text-center">
+                    <div className="text-sm text-gray-400">Streak</div>
+                    <div className={`text-2xl font-bold ${displayStreak>0 ? 'text-yellow-400' : 'text-gray-600'}`}>{displayStreak} 🔥</div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ---------------- Main App ---------------- */
+function PeakPrepWeb() {
+  const [appState, setAppState] = useState(() => loadState());
+  const [isLoading, setIsLoading] = useState(false);
+  const {
+    examType, progress, notes, flashcards, favorites,
+    friends, pendingRequests, sentRequests,
+    goal, focusEnabled, whitelist, streak, examDate, activeSubject
+  } = appState;
+
+  // UI
+  const [modalMessage, setModalMessage] = useState(null);
+  const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
+  const [activeView, setActiveView] = useState('dashboard');
+  const [isAddFriendModalOpen, setIsAddFriendModalOpen] = useState(false);
+  const [isRequestsModalOpen, setIsRequestsModalOpen] = useState(false);
+
+  // Timer state
+  const [focusMinutes, setFocusMinutes] = useState(0);
+  const [focusSeconds, setFocusSeconds] = useState(0);
+  const [isFocusTimerRunning, setIsFocusTimerRunning] = useState(false);
+  const [breakMinutes, setBreakMinutes] = useState(10);
+  const [breakSeconds, setBreakSeconds] = useState(0);
+  const [isBreakActive, setIsBreakActive] = useState(false);
+
+  const formatTime = (v) => String(v).padStart(2,'0');
+  const formatExamDate = useMemo(() => {
+    if (!examDate) return "Not Set";
+    const d = new Date(examDate);
+    return d.toLocaleDateString('en-US', { year:'numeric', month:'short', day:'numeric' });
+  }, [examDate]);
+
+  // Save to localStorage (debounced)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      saveState(appState);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [appState]);
+
+  // Streak update
+  useEffect(() => {
+    const today = new Date().toISOString().slice(0,10);
+    if (!streak.lastSeen || streak.lastSeen !== today) {
+      const yesterday = new Date(); yesterday.setDate(yesterday.getDate()-1);
+      const ystr = yesterday.toISOString().slice(0,10);
+      const newStreakCount = (streak.lastSeen === ystr) ? (streak.count||0)+1 : 1;
+      setAppState(prev => ({ ...prev, streak: { count: newStreakCount, lastSeen: today } }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Utility: ensure structures
+  function ensureStructures(type) {
+    const subs = Object.keys(SYLLABUS[type] || {});
+    const newProgress = { ...progress };
+    const newNotes = { ...notes };
+    const newFavorites = { ...favorites };
+    const newFlashcards = { ...flashcards };
+
+    subs.forEach((s) => {
+      if (!newProgress[s]) newProgress[s] = Array(SYLLABUS[type][s].length).fill(0);
+      if (!newNotes[s]) newNotes[s] = Array(SYLLABUS[type][s].length).fill("");
+      if (!newFavorites[s]) newFavorites[s] = Array(SYLLABUS[type][s].length).fill(false);
+      if (!newFlashcards[s]) {
+        newFlashcards[s] = Array(SYLLABUS[type][s].length).fill(null).map(()=>[]);
+      } else if (newFlashcards[s].length !== SYLLABUS[type][s].length) {
+        const old = newFlashcards[s];
+        newFlashcards[s] = Array(SYLLABUS[type][s].length).fill(null).map((_,i)=> old[i] || []);
+      }
+    });
+
+    setAppState(prev => ({ ...prev, progress: newProgress, notes: newNotes, favorites: newFavorites, flashcards: newFlashcards, activeSubject: prev.activeSubject || subs[0] || null, examType: type }));
+  }
+
+  function chooseExam(type) { ensureStructures(type); setTimeout(()=>window.scrollTo({top:0,behavior:"smooth"}),100); }
+
+  function setStatus(sub, idx, val) {
+    setAppState(prev => {
+      const cp = { ...prev.progress };
+      cp[sub] = cp[sub] ? [...cp[sub]] : [];
+      cp[sub][idx] = val;
+      return { ...prev, progress: cp };
+    });
+  }
+
+  function updateNote(sub, idx, text) {
+    setAppState(prev => {
+      const cn = { ...prev.notes };
+      cn[sub] = cn[sub] ? [...cn[sub]] : [];
+      cn[sub][idx] = text;
+      return { ...prev, notes: cn };
+    });
+  }
+
+  function toggleFavorite(sub, idx) {
+    setAppState(prev => {
+      const cf = { ...prev.favorites };
+      cf[sub] = cf[sub] ? [...cf[sub]] : [];
+      cf[sub][idx] = !cf[sub][idx];
+      return { ...prev, favorites: cf };
+    });
+  }
+
+  function updateGoal(text) { setAppState(prev => ({ ...prev, goal: text })); }
+  function updateWhitelist(value) { setAppState(prev => ({ ...prev, whitelist: value.split(",").map(s=>s.trim()).filter(Boolean) })); }
+  function updateExamDate(dateValue) { setAppState(prev => ({ ...prev, examDate: dateValue })); }
+
+  const calculateOverallProgress = useCallback((progressData, examTypeData, syllabusData) => {
+    if (!examTypeData || !syllabusData[examTypeData]) return 0;
+    const subs = Object.keys(syllabusData[examTypeData] || {});
+    let done = 0, total = 0;
+    subs.forEach((s) => {
+      (progressData[s] || []).forEach((v) => { if (v === 2) done++; total++; });
+    });
+    return total ? Math.round((done/total)*100) : 0;
+  }, []);
+
+  const getProgressGradientClass = useCallback((v) => {
+    if (v <= 25) return 'bg-gradient-to-r from-red-500 to-orange-400';
+    if (v <= 50) return 'bg-gradient-to-r from-orange-400 to-yellow-400';
+    if (v <= 75) return 'bg-gradient-to-r from-yellow-400 to-green-400';
+    return 'bg-gradient-to-r from-green-500 to-blue-500';
+  }, []);
+
+  function subjectProgress(sub) {
+    if (!examType || !sub) return 0;
+    const list = SYLLABUS[examType][sub] || [];
+    const arr = progress[sub] || Array(list.length).fill(0);
+    const done = arr.filter(v=>v===2).length;
+    return list.length ? Math.round((done/list.length)*100) : 0;
+  }
+
+  function daysLeft() {
+    if (!examDate) return "--";
+    const ex = new Date(examDate);
+    const today = new Date();
+    const examDay = new Date(ex.getFullYear(), ex.getMonth(), ex.getDate());
+    const todayDay = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const diff = Math.floor((examDay.getTime() - todayDay.getTime())/(1000*60*60*24));
+    return Math.max(0,diff);
+  }
+
+  /* Friend management (local only) */
+  const handleAddFriend = (fid) => {
+    if (!fid) return;
+    if (friends.includes(fid) || sentRequests.includes(fid)) {
+      setModalMessage("Already friends or request sent.");
+      return;
+    }
+    // Add to sentRequests locally and simulate that friend has pendingRequests (local)
+    setAppState(prev => ({ ...prev, sentRequests: [...(prev.sentRequests||[]), fid] }));
+    setModalMessage("Friend request (local) added to sentRequests.");
+  };
+
+  const handleAcceptRequest = (requesterId) => {
+    // Locally accept: add to friends, remove from pendingRequests and sentRequests
+    setAppState(prev => {
+      const newFriends = Array.from(new Set([...(prev.friends||[]), requesterId]));
+      const newPending = (prev.pendingRequests||[]).filter(id => id !== requesterId);
+      const newSent = (prev.sentRequests||[]).filter(id => id !== requesterId);
+      return { ...prev, friends: newFriends, pendingRequests: newPending, sentRequests: newSent };
+    });
+    setModalMessage("Friend added locally.");
+  };
+
+  const handleDeclineRequest = (requesterId) => {
+    setAppState(prev => ({ ...prev, pendingRequests: (prev.pendingRequests||[]).filter(id=>id!==requesterId) }));
+  };
+
+  const handleRemoveFriend = (friendId) => {
+    setAppState(prev => ({ ...prev, friends: (prev.friends||[]).filter(f=>f!==friendId) }));
+  };
+
+  /* Alerts */
+  const CustomAlert = ({ message, onClose }) => (
+    <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50">
+      <div className="bg-[#141f33] p-6 rounded-xl shadow-2xl max-w-sm w-full text-center border border-[#1e293b]">
+        <p className="text-lg font-semibold mb-4 text-white">{message}</p>
+        <button onClick={onClose} className="px-6 py-2 bg-gradient-to-r from-blue-400 to-white text-gray-900 rounded-full font-semibold hover:opacity-90 transition">Close</button>
+      </div>
+    </div>
+  );
+
+  /* Timer controls */
+  const stopAllTimers = () => {
+    setIsFocusTimerRunning(false);
+    setIsBreakActive(false);
+    setFocusMinutes(0); setFocusSeconds(0);
+  };
+
+  const toggleFocusTimer = () => {
+    if (isBreakActive) { stopAllTimers(); setBreakMinutes(10); setBreakSeconds(0); }
+    if (isFocusTimerRunning) {
+      setIsFocusTimerRunning(false);
+      setModalMessage(`Focus session complete! You studied for ${formatTime(focusMinutes)}:${formatTime(focusSeconds)}.`);
+      setFocusMinutes(0); setFocusSeconds(0);
+    } else {
+      if (Notification && Notification.permission !== "granted") Notification.requestPermission();
+      setFocusMinutes(0); setFocusSeconds(0); setIsFocusTimerRunning(true);
+      setAppState(prev => ({ ...prev, focusEnabled: true }));
+    }
+  };
+
+  const handleStartBreak = () => { stopAllTimers(); setBreakMinutes(10); setBreakSeconds(0); setIsBreakActive(true); setAppState(prev => ({ ...prev, focusEnabled: false })); };
+
+  useEffect(() => {
+    let interval = null;
+    if (isFocusTimerRunning) {
+      interval = setInterval(() => {
+        setFocusSeconds(prev => {
+          if (prev < 59) return prev + 1;
+          setFocusMinutes(min => min + 1);
+          return 0;
+        });
+      }, 1000);
+    }
+    return () => clearInterval(interval);
+  }, [isFocusTimerRunning]);
+
+  useEffect(() => {
+    let interval = null;
+    if (isBreakActive) {
+      interval = setInterval(() => {
+        setBreakSeconds(prev => {
+          if (prev > 0) return prev - 1;
+          if (breakMinutes > 0) { setBreakMinutes(m => m - 1); return 59; }
+          clearInterval(interval);
+          setIsBreakActive(false);
+          setModalMessage("Break's over! Time to get back to it.");
+          return 0;
+        });
+      }, 1000);
+    }
+    return () => clearInterval(interval);
+  }, [isBreakActive, breakMinutes]);
+
+  if (isLoading) {
+    return <div className="min-h-screen bg-[#0f1720] text-[#e6eef8] flex items-center justify-center"><div className="text-xl animate-pulse">Loading PeakPrep Data...</div></div>;
+  }
+
+  const currentOverallProgress = calculateOverallProgress(progress, examType || 'jee', SYLLABUS);
+  const progressGradientClass = getProgressGradientClass(currentOverallProgress);
+  const displayMinutes = isBreakActive ? breakMinutes : focusMinutes;
+  const displaySeconds = isBreakActive ? breakSeconds : focusSeconds;
+
+  // Provide some simulated friend progress data structure (local) for UI
+  // In offline mode, friends have empty progress; you can later implement import/export
+  const simulatedFriendProgress = {}; // empty by default
+
+  return (
+    <div className="min-h-screen bg-[#0f1720] text-[#e6eef8] p-6 font-sans">
+      {modalMessage && <CustomAlert message={modalMessage} onClose={()=>setModalMessage(null)} />}
+      {isDatePickerOpen && <DatePickerModal selectedDate={examDate} onSave={updateExamDate} onClose={()=>setIsDatePickerOpen(false)} />}
+      {isAddFriendModalOpen && <AddFriendModal onClose={()=>setIsAddFriendModalOpen(false)} onAddFriend={handleAddFriend} setModalMessage={setModalMessage} />}
+      {isRequestsModalOpen && <FriendRequestsModal onClose={()=>setIsRequestsModalOpen(false)} pendingRequests={pendingRequests||[]} onAccept={handleAcceptRequest} onDecline={handleDeclineRequest} />}
+
+      <div className="max-w-5xl mx-auto">
+        <div className="flex justify-between items-center mb-4">
+          <img src="https://i.postimg.cc/vmhTnRNt/peakprep-logo-128.png" alt="Logo" className="w-16 h-16" />
+          <div className="flex items-center space-x-2 bg-[#141f33] p-2 rounded-full border border-gray-700">
+            <button onClick={()=>setIsAddFriendModalOpen(true)} className="p-2 rounded-full hover:bg-[#1e304b] transition text-gray-400" title="Add Friend">+</button>
+            <button onClick={()=>setIsRequestsModalOpen(true)} className={`p-2 rounded-full hover:bg-[#1e304b] transition text-gray-400 relative`} title="Requests">
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
+              {(pendingRequests||[]).length>0 && <span className="absolute top-0 right-0 block h-3 w-3 rounded-full bg-red-500 border-2 border-[#141f33]"></span>}
+            </button>
+            <div className="w-8 h-8 rounded-full bg-gray-600 flex items-center justify-center text-gray-300 font-semibold">U</div>
+          </div>
+        </div>
+
+        <header className="mb-6">
+          <div className="flex gap-4 flex-wrap">
+            <div className="bg-[#0f1a2a] p-4 rounded-xl flex-1 min-w-[200px] shadow-lg">
+              <div className="text-sm text-gray-400">Days Left</div>
+              <div className="text-3xl font-extrabold mt-1 text-blue-400">{daysLeft()}</div>
+              <div className="text-xs text-gray-400 mt-2">Target Exam Date</div>
+              <div className="mt-2 bg-[#071025] px-3 py-2 rounded-lg w-full text-gray-300 border border-gray-700 cursor-pointer flex justify-between items-center transition hover:border-blue-500" onClick={()=>setIsDatePickerOpen(true)}>
+                {formatExamDate}
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 00-2-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+              </div>
+            </div>
+
+            <div className="bg-[#0f1a2a] p-4 rounded-xl flex-1 min-w-[220px] shadow-lg">
+              <div className="text-sm text-gray-400">Overall Progress</div>
+              <div className="text-3xl font-extrabold mt-1">{currentOverallProgress}%</div>
+              <div className="w-full h-3 bg-[#1e293b] rounded-full mt-3 overflow-hidden">
+                <div className={`h-full ${progressGradientClass} transition-all duration-700 shadow-glow`} style={{width:`${currentOverallProgress}%`}} />
+              </div>
+            </div>
+
+            <div className="bg-[#0f1a2a] p-4 rounded-xl min-w-[160px] shadow-lg">
+              <div className="text-sm text-gray-400">Current Streak 🔥</div>
+              <div className="text-3xl font-extrabold mt-1 text-yellow-400">{streak.count}</div>
+              <div className="text-xs text-gray-400 mt-2">Last Seen: {streak.lastSeen || 'N/A'}</div>
+              <div className="mt-3 text-xs text-center text-gray-500">Start a focus session below!</div>
+            </div>
+          </div>
+        </header>
+
+        <main className="grid md:grid-cols-3 gap-6">
+          <aside className="md:col-span-1 space-y-6">
+            <div className="bg-[#141f33] p-6 rounded-xl shadow-lg border border-[#1e293b]">
+              <div className="font-bold text-lg mb-3 text-blue-300">Today's Study Goal</div>
+              <textarea className="w-full h-32 bg-[#0a1423] p-3 rounded-lg text-gray-200 border border-[#1e293b]" value={goal} onChange={(e)=>updateGoal(e.target.value)} placeholder="Example: Complete 'Integral Calculus' and 'Plant Physiology' notes..." />
+              <div className="flex gap-3 mt-4">
+                <button className={`px-5 py-2 rounded-full ${GRADIENT_BUTTON_CLASS}`} onClick={()=>setModalMessage('Goal saved locally!')}>Save Goal</button>
+              </div>
+            </div>
+
+            <div className="bg-[#141f33] p-6 rounded-xl shadow-lg border border-[#1e293b] text-center">
+              <div className="font-bold text-lg mb-3 text-white">{isBreakActive ? 'Break Time' : 'Focus Session'}</div>
+              <p className="text-xl text-gray-400 mb-2">{isBreakActive ? 'Time Remaining' : isFocusTimerRunning ? 'Time Elapsed' : 'Ready to Start'}</p>
+              <div className="my-6">
+                <div className={`text-8xl font-extrabold ${isBreakActive ? 'text-purple-400' : 'text-blue-300'} tracking-wider`}>
+                  {formatTime(displayMinutes)}:{formatTime(displaySeconds)}
+                </div>
+              </div>
+              <div className="flex justify-center gap-4">
+                <button onClick={toggleFocusTimer} className={`px-6 py-3 rounded-full text-base font-extrabold transition shadow-xl ${isFocusTimerRunning ? 'bg-red-600 text-white hover:bg-red-700' : GRADIENT_BUTTON_CLASS} ${isBreakActive ? 'opacity-50 cursor-not-allowed' : ''}`} disabled={isBreakActive}>
+                  {isFocusTimerRunning ? 'Stop Focus' : 'Start Focus'}
+                </button>
+                <button onClick={handleStartBreak} className={`px-6 py-3 rounded-full text-base font-extrabold transition shadow-xl ${BREAK_BUTTON_CLASS} ${isFocusTimerRunning || isBreakActive ? 'opacity-50 cursor-not-allowed' : ''}`} disabled={isFocusTimerRunning || isBreakActive}>Start Break</button>
+              </div>
+            </div>
+
+            <div className="bg-[#141f33] p-6 rounded-xl shadow-lg border border-[#1e293b]">
+              <div className="font-bold text-lg mb-3 text-white">Focus Mode Settings</div>
+              <div className="bg-[#071025] p-3 rounded-lg w-full text-gray-300 border border-[#1e293b] text-sm flex items-center justify-between mb-4">Focus Mode filters non-educational content.
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4 text-gray-500"><path strokeLinecap="round" strokeLinejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" /></svg>
+              </div>
+              <div className="mt-4 text-base text-gray-400 font-medium">Whitelist Channels</div>
+              <input type="text" className="mt-2 bg-[#071025] px-3 py-2 rounded-lg w-full text-gray-300 border border-[#1e293b] text-sm" value={whitelist.join(", ")} onChange={(e)=>updateWhitelist(e.target.value)} placeholder="Channel A, Channel B, ..." />
+              <p className="text-xs text-gray-500 mt-1">Separate channel names with commas.</p>
+            </div>
+          </aside>
+
+          <section className="md:col-span-2 space-y-6">
+            {!examType ? (
+              <div className="bg-[#0f1a2a] p-10 rounded-xl text-center shadow-2xl border border-[#1e293b]">
+                <h2 className="text-2xl font-bold mb-3 text-blue-400">Welcome to PeakPrep (Offline)</h2>
+                <p className="text-gray-400 mb-6">Start tracking your preparation by selecting your target exam.</p>
+                <div className="flex gap-6 justify-center">
+                  <button className={`px-8 py-3 rounded-full text-lg ${GRADIENT_BUTTON_CLASS}`} onClick={()=>chooseExam('jee')}>JEE Syllabus</button>
+                  <button className={`px-8 py-3 rounded-full text-lg ${GRADIENT_BUTTON_CLASS}`} onClick={()=>chooseExam('neet')}>NEET Syllabus</button>
+                </div>
+              </div>
+            ) : (
+              <div>
+                <div className="flex gap-3 mb-6 flex-wrap">
+                  <button onClick={()=>setActiveView('dashboard')} className={`px-5 py-2 rounded-full text-sm font-semibold transition ${activeView==='dashboard'?GRADIENT_BUTTON_CLASS:DARK_BUTTON_CLASS}`}>Dashboard</button>
+                  <button onClick={()=>setActiveView('notes')} className={`px-5 py-2 rounded-full text-sm font-semibold transition ${activeView==='notes'?GRADIENT_BUTTON_CLASS:DARK_BUTTON_CLASS}`}>Notes Review</button>
+                  <button onClick={()=>setActiveView('flashcards')} className={`px-5 py-2 rounded-full text-sm font-semibold transition ${activeView==='flashcards'?GRADIENT_BUTTON_CLASS:DARK_BUTTON_CLASS}`}>Flashcards</button>
+                  <button onClick={()=>setActiveView('friends')} className={`px-5 py-2 rounded-full text-sm font-semibold transition ${activeView==='friends'?GRADIENT_BUTTON_CLASS:DARK_BUTTON_CLASS}`}>Friends</button>
+                </div>
+
+                {activeView === 'dashboard' && <SyllabusView examType={examType} activeSubject={activeSubject} setAppState={setAppState} SYLLABUS={SYLLABUS} progress={progress} notes={notes} favorites={favorites} subjectProgress={subjectProgress} setStatus={setStatus} updateNote={updateNote} toggleFavorite={toggleFavorite} />}
+
+                {activeView === 'notes' && <NotesView examType={examType} activeSubject={activeSubject} SYLLABUS={SYLLABUS} notes={notes} />}
+
+                {activeView === 'flashcards' && <FlashcardView flashcards={flashcards} setAppState={setAppState} activeSubject={activeSubject} SYLLABUS={SYLLABUS} examType={examType} />}
+
+                {activeView === 'friends' && <FriendsView friends={friends} handleRemoveFriend={handleRemoveFriend} calculateOverallProgress={calculateOverallProgress} SYLLABUS={SYLLABUS} progressByFriend={simulatedFriendProgress} />}
+
+              </div>
+            )}
+          </section>
+        </main>
+
+        <footer className="mt-12 text-center text-sm text-gray-600">
+          PeakPrep Offline — Data saved to localStorage (this browser).<br />
+          Tip: export your data via copy/paste of localStorage key <code className="font-mono">peakprep_data_v1</code> if you want a backup.
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- Render ---------------- */
+ReactDOM.createRoot(document.getElementById('root')).render(<PeakPrepWeb />);
+
+</script>
+</body>
+</html>
